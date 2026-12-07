@@ -1,0 +1,10 @@
+python-dotenv==1.2.4
+setuptools == 75.0.0
+scipy == 1.10.1     # feb 2023
+pandas == 2.2.3     # sept 2024
+numpy == 1.26.4     # min version required for scispacy,
+openpyxl == 3.1.5
+spacy == 3.4.4
+medspacy == 1.2.0   # medspacy 1.2.0 depends on spacy<3.6 and >=3.4.1, python < 3.12
+scispacy == 0.5.2   # scispacy 0.5.2 depends on spacy<3.5.0 and >=3.4.0
+                    # must use scispacy <= 5.4 if using a scispacy model as no models have been released for later versions. v5.2 from april 2023
