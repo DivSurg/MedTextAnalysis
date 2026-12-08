@@ -1,107 +1,76 @@
-import json
 import os
 import sys
 
-import joblib
-import nmslib
-import numpy as np
 import scipy
 import scispacy
 import spacy
-from scispacy.candidate_generation import CandidateGenerator, create_tfidf_ann_index
-from scispacy.linking import EntityLinker
-from scispacy.linking_utils import UmlsKnowledgeBase
+from scispacy.abbreviation import AbbreviationDetector
+
+from src.UmlsLinker import create_umls_linker  # "umls_linker" pipe
 
 if __name__ == "__main__":
     nlp_sc = spacy.load("en_ner_bionlp13cg_md")
 
-    kb_path = ".scispacy/datasets"
-
-    # if no local UMLS kb exists, use  UmlsKnowledgeBase() with default variables
-    umls_kb = UmlsKnowledgeBase(
-        file_path=".scispacy/datasets/umls_2022_ab_cat0129.jsonl",
-        types_file_path=".scispacy/datasets/umls_semantic_type_tree.tsv",
-    )
-    """
-    Encapsulates all the (possibly remote) paths to data for a scispacy CandidateGenerator.
-    ann_index: str
-        Path to the approximate nearest neighbours index.
-    tfidf_vectorizer: str
-        Path to the joblib serialized sklearn TfidfVectorizer.
-    tfidf_vectors: str
-        Path to the float-16 encoded tf-idf vectors for the entities in the KB.
-    concept_aliases_list: str
-        Path to the indices mapping concepts to aliases in the index.
-    """
-
-    tfidf_vectorizer_path = f"{kb_path}/tfidf_vectorizer.joblib"
-    ann_index_path = f"{kb_path}/nmslib_index.bin"
-    tfidf_vectors_path = f"{kb_path}/tfidf_vectors_sparse.npz"
-    concept_aliases_path = f"{kb_path}/concept_aliases.json"
-
-    # Load tfidf vectorizer and ann index
-    if (
-        os.path.exists(tfidf_vectorizer_path)
-        and os.path.exists(ann_index_path)
-        and os.path.exists(tfidf_vectors_path)
-        and os.path.exists(concept_aliases_path)
-    ):
-        print("Loading tfidf vectorizer and ann index ...")
-        concept_alias_tfidfs = scipy.sparse.load_npz(tfidf_vectors_path).astype(
-            np.float32
-        )
-        ann_index = nmslib.init(
-            method="hnsw",
-            space="cosinesimil_sparse",
-            data_type=nmslib.DataType.SPARSE_VECTOR,
-        )
-        ann_index.addDataPointBatch(concept_alias_tfidfs)
-        ann_index.loadIndex(ann_index_path)
-        tfidf_vectorizer = joblib.load(tfidf_vectorizer_path)
-        concept_aliases = json.load(open(concept_aliases_path))
-        candidate_generator = CandidateGenerator(
-            ann_index,
-            tfidf_vectorizer,
-            concept_aliases,
-            umls_kb,
-        )
-    else:  # Build tfidf vectorizer and ann index
-        print("Building tfidf vectorizer and ann index ...")
-        concept_aliases, tfidf_vectorizer, ann_index = create_tfidf_ann_index(
-            kb_path, umls_kb
-        )
-
-        candidate_generator = CandidateGenerator(
-            ann_index,
-            tfidf_vectorizer,
-            concept_aliases,
-            umls_kb,
-        )
-
-    # linker = EntityLinker.from_kb(umls_kb)
-    linker = EntityLinker(
-        name="scispacy_linker",
-        candidate_generator=candidate_generator,
-        linker_name="umls_kb",
-    )
+    kb_path = "kb/umls/datasets"
 
     nlp_sc = spacy.load("en_ner_bionlp13cg_md")
-
+    nlp_sc.add_pipe("abbreviation_detector")
+    nlp_sc.add_pipe(
+        "umls_linker", config={"kb_path": kb_path, "resolve_abbreviations": True}
+    )
+    print(nlp_sc.pipe_names)
     text = "Spinal and bulbar muscular atrophy (SBMA) is an \
            inherited motor neuron disease caused by the expansion \
            of a polyglutamine tract within the androgen receptor (AR). \
            SBMA can be caused by this easily."
-    doc_sc = linker(nlp_sc(text))
-    # nlp_sc.add_pipe(
-    #    "scispacy_linker", config={"resolve_abbreviations": True, "linker_name": "umls"}
-    # )
 
-    # doc_sc = nlp_sc(text)
+    pcr_text = """
+        Nausea since this morning with 3 episodes of vomitting  last episode at 1430L approx 1/2 cup bright red blobs palm size, small amount of frank red blood in stool this AM, no melena
+        Had this before post MVC with Esophageal banding and PBC required Feb 2025
+        Hgb 119 , Normal ECG, No DM, No Cardiac Hx
+    """
 
-    # Let's look at a random entity!
-    entity = doc_sc.ents[1]
-    print(entity)
+    doc_sc = nlp_sc("Hgb 119 , Normal ECG, No DM, No Cardiac Hx")
 
-    # linker = nlp_sc.get_pipe("scispacy_linker")
-    for umls_ent in entity._.kb_ents:
-        print(linker.kb.cui_to_entity[umls_ent[0]])
+    for abrv in doc_sc._.abbreviations:
+        print(f"{abrv} \t ({abrv.start}, {abrv.end}) {abrv._.long_form}")
+
+    linker = nlp_sc.get_pipe("umls_linker")
+
+    entitiesFound = doc_sc.ents
+
+    # for tok in doc_sc:
+    #    print(tok.text, tok.pos_, tok.dep_)
+
+    for ent in entitiesFound:
+        # print(ent, type(ent))
+        print(["(" + tok.text + ", " + tok.pos_ + ")" for tok in ent])
+        print("----" * 10)
+        kb_candidates = ent._.kb_ents  # all UML kb matches ranked top down
+        if len(kb_candidates) < 1:
+            # try looking up each token in the cui_to_entity
+            for tok in ent:
+                print(tok.text)
+                kb_entry = linker.search_text_kb(tok.text)
+                if kb_entry:
+                    print(kb_entry)
+                """
+                newSpan = doc_sc[tok.i : tok.i + 1]
+                testCandidates = linker.get_candidates(newSpan)
+                kb_candidates__ = testCandidates._.kb_ents
+                kb_candidates__ = (
+                    newSpan._.kb_ents
+                )  # all UML kb matches ranked top down
+                print(newSpan, kb_candidates__)
+                for umls_ent in kb_candidates__:
+                    print(umls_ent)
+                    print(linker.kb.cui_to_entity[umls_ent[0]])
+                """
+        else:
+            for umls_ent in kb_candidates:
+                print(umls_ent)
+                print(linker.kb.cui_to_entity[umls_ent[0]])
+
+
+# TUESDAY: we need to add abbreviations + other words to the KB,
+#   ex: MVC, PBC, ECG, DM, AM, melena

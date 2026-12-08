@@ -1,4 +1,5 @@
-.scispacy/datasets/*
+kb/umls/datasets/*
 en_core_sci_md-0.5.4.tar.gz
 en_ner_bionlp13cg_md-0.5.1.tar.gz
+src/__pycache__/*
 input/**
