@@ -16,11 +16,13 @@ class DivSurgKnowledgeBase(UmlsKnowledgeBase):
     def __init__(
         self,
         surgeon_terms_path="kb/surgeon.json",
-        file_path=None,
-        types_file_path=None,
+        file_path="",
+        types_file_path="",
     ):
-        if file_path is None and types_file_path is None:
+        if file_path == "" and types_file_path == "":
             super().__init__()
+        elif file_path != "" and types_file_path == "":
+            super().__init__(file_path)
         else:
             super().__init__(file_path, types_file_path)
 

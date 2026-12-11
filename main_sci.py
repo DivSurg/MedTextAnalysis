@@ -30,7 +30,7 @@ if __name__ == "__main__":
         Hgb 119 , Normal ECG, No DM, No Cardiac Hx
     """
 
-    doc_sc = nlp_sc("Hgb 119 , Normal ECG, No DM, No Cardiac Hx")
+    doc_sc = nlp_sc(pcr_text)
 
     for abrv in doc_sc._.abbreviations:
         print(f"{abrv} \t ({abrv.start}, {abrv.end}) {abrv._.long_form}")
@@ -38,22 +38,40 @@ if __name__ == "__main__":
     linker = nlp_sc.get_pipe("umls_linker")
 
     entitiesFound = doc_sc.ents
+    nounTokenInds = []
+    entTokenInds = []
+    lookupSpans = []
+    kb_ents_present = []
 
-    # for tok in doc_sc:
-    #    print(tok.text, tok.pos_, tok.dep_)
+    for tok in doc_sc:
+        if tok.pos_ in ["NOUN", "PROPN"]:
+            nounTokenInds.append(tok.i)
+            # print(tok.text, tok.pos_, tok.dep_)
 
-    for ent in entitiesFound:
+    for span in entitiesFound:
+        lookupSpans.append(span)
+        for tok in span:
+            entTokenInds.append(tok.i)
+
+    missingPossileEnts = set(nounTokenInds).difference(set(entTokenInds))
+    for id in list(missingPossileEnts):
+        lookupSpans.append(doc_sc[id : id + 1])
+
+    print(lookupSpans)
+    # exit()
+    for ent in lookupSpans:
         # print(ent, type(ent))
-        print(["(" + tok.text + ", " + tok.pos_ + ")" for tok in ent])
-        print("----" * 10)
+        # print(["(" + tok.text + ", " + tok.pos_ + ")" for tok in ent])
+        # print("----" * 10)
         kb_candidates = ent._.kb_ents  # all UML kb matches ranked top down
         if len(kb_candidates) < 1:
             # try looking up each token in the cui_to_entity
             for tok in ent:
-                print(tok.text)
+                # print(tok.text)
                 kb_entry = linker.search_text_kb(tok.text)
                 if kb_entry:
-                    print(kb_entry)
+                    # print(kb_entry)
+                    kb_ents_present.append(kb_entry)
                 """
                 newSpan = doc_sc[tok.i : tok.i + 1]
                 testCandidates = linker.get_candidates(newSpan)
@@ -67,10 +85,15 @@ if __name__ == "__main__":
                     print(linker.kb.cui_to_entity[umls_ent[0]])
                 """
         else:
-            for umls_ent in kb_candidates:
-                print(umls_ent)
-                print(linker.kb.cui_to_entity[umls_ent[0]])
+            mostProbable = kb_candidates[0]
+            kb_ents_present.append(linker.kb.cui_to_entity[mostProbable[0]])
+            # for umls_ent in kb_candidates:
+            #    print(umls_ent)
+            #    print(linker.kb.cui_to_entity[umls_ent[0]])
 
+        for entry in kb_ents_present:
+            print(entry)
+            print("---" * 10)
 
 # TUESDAY: we need to add abbreviations + other words to the KB,
 #   ex: MVC, PBC, ECG, DM, AM, melena
